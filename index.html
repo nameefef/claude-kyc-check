@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude 身份验证(KYC)风险自查</title>
+<style>
+  :root{
+    --bg:#0d1117; --bg2:#151b23; --card:#161b22; --line:#262d38;
+    --fg:#e6edf3; --dim:#9aa4b2; --dim2:#6b7482;
+    --ok:#3fb950; --warn:#d29922; --bad:#f85149; --info:#58a6ff;
+    --accent:#c96442;
+    --mono: ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    line-height:1.6; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:32px 20px 80px}
+  header h1{font-size:26px;margin:0 0 6px;letter-spacing:.2px}
+  header p{margin:0;color:var(--dim);font-size:14px}
+  .bar{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0 28px}
+  button{
+    background:var(--bg2);color:var(--fg);border:1px solid var(--line);
+    padding:8px 16px;border-radius:8px;font-size:14px;cursor:pointer;font-family:inherit;
+  }
+  button:hover{border-color:#3d4552;background:#1c2430}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{background:#b5573a}
+  button:disabled{opacity:.5;cursor:not-allowed}
+
+  /* score panel */
+  .score{
+    display:flex;gap:28px;align-items:center;flex-wrap:wrap;
+    background:linear-gradient(180deg,#171e27,#131920);
+    border:1px solid var(--line);border-radius:14px;padding:24px;margin-bottom:26px;
+  }
+  .ring{position:relative;width:150px;height:150px;flex:none}
+  .ring svg{transform:rotate(-90deg)}
+  .ring .num{
+    position:absolute;inset:0;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;
+  }
+  .ring .num b{font-size:38px;line-height:1;font-variant-numeric:tabular-nums}
+  .ring .num span{font-size:11px;color:var(--dim2);letter-spacing:2px;margin-top:4px}
+  .score .txt{flex:1;min-width:260px}
+  .score .txt h2{margin:0 0 8px;font-size:20px}
+  .score .txt p{margin:0;color:var(--dim);font-size:14px}
+  .tally{display:flex;gap:16px;margin-top:14px;flex-wrap:wrap;font-size:13px;color:var(--dim)}
+  .tally b{font-variant-numeric:tabular-nums}
+
+  /* cards */
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .card > h3{
+    margin:0;padding:13px 16px;font-size:14.5px;font-weight:600;
+    border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;
+  }
+  .card > h3 .ic{font-size:15px;opacity:.9}
+  .card .body{padding:6px 16px 14px}
+  .row{display:flex;gap:10px;padding:7px 0;border-bottom:1px dashed #21272f;font-size:13.5px;align-items:flex-start}
+  .row:last-child{border-bottom:0}
+  .row .k{color:var(--dim);flex:none;width:118px}
+  .row .v{flex:1;word-break:break-word;font-family:var(--mono);font-size:12.5px;line-height:1.55}
+  .finding{
+    display:flex;gap:9px;padding:9px 0;border-bottom:1px dashed #21272f;font-size:13.5px;
+  }
+  .finding:last-child{border-bottom:0}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none;margin-top:7px}
+  .dot.ok{background:var(--ok)} .dot.warn{background:var(--warn)}
+  .dot.bad{background:var(--bad)} .dot.info{background:var(--info)}
+  .finding .ft{flex:1}
+  .finding .ft em{display:block;font-style:normal;color:var(--dim);font-size:12.5px;margin-top:2px}
+  .pill{
+    margin-left:auto;font-size:11px;padding:2px 9px;border-radius:20px;
+    border:1px solid;font-weight:600;letter-spacing:.3px;
+  }
+  .pill.ok{color:var(--ok);border-color:#1d4429;background:#0f2916}
+  .pill.warn{color:var(--warn);border-color:#4a3a11;background:#2a2008}
+  .pill.bad{color:var(--bad);border-color:#5a2020;background:#2d1214}
+  .pill.info{color:var(--info);border-color:#1f3a5c;background:#0d1f33}
+  .pill.wait{color:var(--dim2);border-color:var(--line)}
+
+  /* questionnaire */
+  section.q{margin-top:32px}
+  section.q h2{font-size:18px;margin:0 0 6px}
+  section.q > p{margin:0 0 16px;color:var(--dim);font-size:13.5px}
+  .qgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+  .qitem{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .qitem label{display:block;font-size:13.5px;margin-bottom:8px}
+  .qitem select{
+    width:100%;background:var(--bg2);color:var(--fg);border:1px solid var(--line);
+    border-radius:7px;padding:7px 9px;font-size:13px;font-family:inherit;
+  }
+  .banner{
+    display:none;margin:0 0 22px;padding:14px 16px;border-radius:10px;font-size:13.5px;line-height:1.7;
+    border:1px solid #5a3a10;border-left:3px solid var(--warn);background:#241b08;color:#f0d9a8;
+  }
+  .banner b{color:#ffcc66}
+  .banner code{background:#3a2c0e;color:#ffd98a}
+  select[data-level="ok"]{border-color:#245c33}
+  select[data-level="warn"]{border-color:#6b5417}
+  select[data-level="bad"]{border-color:#7a2a2a;background:#241315}
+  .note{
+    margin-top:30px;padding:14px 16px;border:1px solid var(--line);border-left:3px solid var(--accent);
+    border-radius:8px;background:#12171e;color:var(--dim);font-size:12.5px;line-height:1.75;
+  }
+  .adv{margin-top:26px}
+  .adv ul{margin:8px 0 0;padding-left:20px;color:var(--dim);font-size:13.5px}
+  .adv li{margin:5px 0}
+  code{font-family:var(--mono);font-size:12px;background:#1c232c;padding:1px 5px;border-radius:4px}
+  .spin{display:inline-block;width:11px;height:11px;border:2px solid var(--line);border-top-color:var(--dim);
+    border-radius:50%;animation:sp .8s linear infinite;vertical-align:-1px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  @media (max-width:520px){ .row .k{width:92px} .wrap{padding:22px 14px 60px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Claude 身份验证 (KYC) 风险自查</h1>
+  <p>从网络、地区一致性、浏览器环境、自动化痕迹、账户画像等多个角度，评估你被要求进行身份验证的可能性。所有检测在本地浏览器完成，结果不上传。</p>
+  <p style="margin-top:8px;font-size:12.5px;color:var(--dim2)">
+    第三方独立项目，<b style="color:var(--dim)">与 Anthropic / Claude 官方无任何关联</b>，评分为经验性推断，不代表官方判定结果。
+  </p>
+</header>
+
+<div class="banner" id="banner"></div>
+
+<div class="bar">
+  <button class="primary" id="run">重新检测</button>
+  <button id="copy">复制报告</button>
+  <button id="toggleRaw">显示/隐藏 原始数据</button>
+  <a href="kyc-status-lookup.html" style="text-decoration:none">
+    <button type="button">📋 查看真实 KYC 状态（教程）</button>
+  </a>
+</div>
+
+<div class="score">
+  <div class="ring">
+    <svg width="150" height="150">
+      <circle cx="75" cy="75" r="64" stroke="#232a34" stroke-width="13" fill="none"/>
+      <circle id="arc" cx="75" cy="75" r="64" stroke="#3fb950" stroke-width="13" fill="none"
+              stroke-linecap="round" stroke-dasharray="402" stroke-dashoffset="402"
+              style="transition:stroke-dashoffset .8s ease, stroke .8s ease"/>
+    </svg>
+    <div class="num"><b id="scoreNum">--</b><span>RISK</span></div>
+  </div>
+  <div class="txt">
+    <h2 id="verdict">检测中… <span class="spin"></span></h2>
+    <p id="verdictDesc">正在采集环境信号，网络类检测约需 3–8 秒。</p>
+    <div class="tally">
+      <span>正常 <b id="cOk">0</b></span>
+      <span>可疑 <b id="cWarn">0</b></span>
+      <span>高风险 <b id="cBad">0</b></span>
+      <span>未知 <b id="cUnk">0</b></span>
+    </div>
+  </div>
+</div>
+
+<div class="grid" id="cards"></div>
+
+<section class="q">
+  <h2>账户层面自评</h2>
+  <p>以下因素浏览器探测不到，但对风控判断权重很高。如实选择，评分会实时更新。</p>
+  <div class="qgrid" id="qgrid"></div>
+  <div class="note" id="qsum" style="display:none"></div>
+</section>
+
+<section class="adv">
+  <h2 style="font-size:18px;margin:0 0 4px">降低风险的正当做法</h2>
+  <ul id="advice">
+    <li>保持网络位置、账单地址、时区、语言、证件国家一致 —— 不一致是触发人工核验最主要的原因。</li>
+    <li>使用真实、可长期使用的手机号与邮箱注册，不要用一次性号码/临时邮箱。</li>
+    <li>一个账户只由本人使用，不要共享账号或多人同时登录。</li>
+    <li>如果确实需要验证，提前准备与注册信息一致的政府证件，用光线充足的原件拍摄。</li>
+    <li>在 Anthropic 官方支持的国家/地区正常使用服务；若你所在地区不受支持，正确的做法是等待官方开放，而不是伪装位置。</li>
+  </ul>
+</section>
+
+<div class="note" id="rawNote" style="display:none">
+  <b style="color:var(--fg)">原始数据</b>
+  <pre id="raw" style="white-space:pre-wrap;word-break:break-all;font-size:11.5px;margin:8px 0 0"></pre>
+</div>
+
+<div class="note">
+  <b style="color:var(--fg)">说明与免责</b><br>
+  · 本页是<b>自查诊断工具</b>：它展示的是任何网站都能看到的你自己的环境信号，并据此做经验性风险评分。<br>
+  · 评分模型基于公开的风控通用逻辑推断，<b>不代表 Anthropic 的实际判定规则</b>，官方从不公开具体阈值。低分不保证不会被验证，高分也不等于一定会被验证 —— 抽样、用量突增、支付异常等因素同样会触发。<br>
+  · 地区支持列表以 <code>anthropic.com</code> 官方页面为准，本页内置列表仅供参考，可能过时。<br>
+  · 本工具不提供、也不应被用于规避身份验证或伪造身份信息的用途。若被要求验证，配合完成是最快的解决方式。
+</div>
+
+</div>
+
+<script>
+"use strict";
+
+/* ============ 基础工具 ============ */
+const $ = s => document.querySelector(s);
+const raw = {};                 // 原始数据汇总
+let findings = [];              // {id,card,level,title,detail,weight}
+const cardsEl = $('#cards');
+const cardMap = {};
+
+const LEVEL_SCORE = { ok:0, warn:0.5, bad:1 };   // info/unknown 不计分
+
+/* 是否运行在 Claude 应用内嵌预览窗口 —— 该容器会屏蔽外部请求、禁用 localStorage，
+   并让 UA 带上 Electron 标识，导致三项误判。识别出来后不计入评分。 */
+const PREVIEW = /Electron\//i.test(navigator.userAgent)
+             || /\bClaude\/\d/.test(navigator.userAgent)
+             || location.protocol === 'data:';
+let netBlocked = false;
+
+function showBanner(){
+  if(!PREVIEW && !netBlocked) return;
+  const b = $('#banner'); b.style.display='block';
+  b.innerHTML = PREVIEW
+    ? `<b>⚠️ 当前在 Claude 应用的内嵌预览窗口中运行，结果不可用。</b><br>
+       这个容器会屏蔽所有外部请求（IP / 时区比对 / 时钟三项无法完成），禁用 localStorage，
+       并在 UA 里带上 <code>Electron</code> 标识 —— 这三项误判已从评分中剔除，但网络类检测仍然缺失。<br>
+       请在 Finder 里双击该文件，用 <b>Chrome 或 Safari</b> 打开，再看结果。`
+    : `<b>⚠️ 网络类检测未能完成。</b><br>
+       三个 IP 查询接口与时间服务均不可达。可能是离线、浏览器扩展拦截（广告拦截器常屏蔽 ipapi 类域名），
+       或所在网络屏蔽了这些域名。IP、地区一致性、WebRTC 比对、时钟四项因此缺失，评分只反映本地环境。`;
+}
+
+function hash32(str){
+  let h = 0x811c9dc5;
+  for(let i=0;i<str.length;i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h>>>0).toString(16).padStart(8,'0');
+}
+function timeout(p, ms, fallback){
+  return Promise.race([p, new Promise(r=>setTimeout(()=>r(fallback), ms))]);
+}
+async function getJSON(url, ms=6000){
+  const ctl = new AbortController();
+  const t = setTimeout(()=>ctl.abort(), ms);
+  try{
+    const r = await fetch(url, {signal:ctl.signal, cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
+/* ============ 卡片渲染 ============ */
+function card(id, icon, title){
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.innerHTML = `<h3><span class="ic">${icon}</span>${title}<span class="pill wait" id="p_${id}">检测中</span></h3>
+                  <div class="body" id="b_${id}"></div>`;
+  cardsEl.appendChild(el);
+  cardMap[id] = el;
+  return el;
+}
+function kv(id, k, v){
+  const b = $('#b_'+id); if(!b) return;
+  const d = document.createElement('div');
+  d.className='row';
+  d.innerHTML = `<div class="k"></div><div class="v"></div>`;
+  d.children[0].textContent = k;
+  d.children[1].textContent = (v===undefined||v===null||v==='') ? '—' : String(v);
+  b.appendChild(d);
+}
+function add(cardId, level, title, detail, weight){
+  findings.push({card:cardId, level, title, detail, weight: weight||1});
+  const b = $('#b_'+cardId); if(!b) return;
+  const d = document.createElement('div');
+  d.className='finding';
+  d.innerHTML = `<div class="dot ${level}"></div><div class="ft"><span></span><em></em></div>`;
+  d.querySelector('span').textContent = title;
+  d.querySelector('em').textContent = detail || '';
+  b.appendChild(d);
+  sealCard(cardId);
+}
+function sealCard(id){
+  const fs = findings.filter(f=>f.card===id);
+  const pill = $('#p_'+id); if(!pill) return;
+  let lv, txt;
+  if(fs.some(f=>f.level==='bad')) { lv='bad'; txt='高风险'; }
+  else if(fs.some(f=>f.level==='warn')) { lv='warn'; txt='可疑'; }
+  else if(fs.some(f=>f.level==='ok')) { lv='ok'; txt='正常'; }
+  else { lv='info'; txt='无法判定'; }
+  pill.className = 'pill '+lv; pill.textContent = txt;
+}
+function markUnknown(id, msg){
+  const pill = $('#p_'+id);
+  if(pill && pill.classList.contains('wait')){ pill.className='pill info'; pill.textContent='无法判定'; }
+  if(msg) kv(id,'状态', msg);
+}
+
+/* ============ 参考数据 ============ */
+// 数据中心 / VPN 常见 ASN 组织关键词
+const DC_KEYWORDS = ['amazon','aws','google','gcp','microsoft','azure','digitalocean','linode','akamai',
+  'oracle','ovh','hetzner','contabo','vultr','choopa','leaseweb','m247','datacamp','data camp','packethub',
+  'cloudflare','tencent cloud','alibaba','aliyun','huawei cloud','ucloud','kaopu','zenlayer','psychz',
+  'colocrossing','hostwinds','ionos','scaleway','netcup','servers.com','g-core','gcore','stark industries',
+  'hosting','datacenter','data center','vpn','proxy','nordvpn','expressvpn','surfshark','mullvad',
+  'private internet','protonvpn','ipvanish','cyberghost','pia','tor exit','sharktech','quadranet',
+  'multacom','xtom','tefincom','clouvider','vpsserver','bandwagon','racknerd','virmach','buyvm'];
+
+// 参考：Anthropic 明确不提供服务 / 高度受限的地区（以官网为准）
+const RESTRICTED = {
+  CN:'中国大陆', HK:'中国香港', MO:'中国澳门', RU:'俄罗斯', BY:'白俄罗斯', IR:'伊朗',
+  KP:'朝鲜', SY:'叙利亚', CU:'古巴', VE:'委内瑞拉', AF:'阿富汗', MM:'缅甸',
+  SD:'苏丹', SS:'南苏丹', LY:'利比亚', SO:'索马里', YE:'也门', ZW:'津巴布韦',
+  CF:'中非', CD:'刚果(金)', IQ:'伊拉克', LB:'黎巴嫩', NI:'尼加拉瓜', ML:'马里', HT:'海地'
+};
+const HIGH_SCRUTINY = { VN:'越南', NG:'尼日利亚', PK:'巴基斯坦', BD:'孟加拉国', ID:'印度尼西亚',
+  PH:'菲律宾', IN:'印度', UA:'乌克兰', TR:'土耳其', EG:'埃及', KZ:'哈萨克斯坦', KH:'柬埔寨' };
+
+/* ============ 1. 网络身份 ============ */
+async function checkNetwork(){
+  const id='net';
+  let ip=null, data=null, src='';
+
+  const sources = [
+    { name:'ipwho.is', url:'https://ipwho.is/', map:d=>({
+        ip:d.ip, cc:d.country_code, country:d.country, region:d.region, city:d.city,
+        tz:d.timezone && d.timezone.id, org:(d.connection&&(d.connection.org||d.connection.isp))||'',
+        asn:d.connection&&d.connection.asn, ok:d.success!==false })},
+    { name:'ipapi.co', url:'https://ipapi.co/json/', map:d=>({
+        ip:d.ip, cc:d.country_code, country:d.country_name, region:d.region, city:d.city,
+        tz:d.timezone, org:d.org||'', asn:d.asn, ok:!d.error })},
+    { name:'freeipapi', url:'https://free.freeipapi.com/api/json', map:d=>({
+        ip:d.ipAddress, cc:d.countryCode, country:d.countryName, region:d.regionName, city:d.cityName,
+        tz:Array.isArray(d.timeZones)?d.timeZones[0]:d.timeZone, org:'', asn:null, ok:!!d.ipAddress })}
+  ];
+
+  for(const s of sources){
+    try{
+      const d = await getJSON(s.url, 6000);
+      const m = s.map(d);
+      if(m && m.ok && m.ip){ data = m; src = s.name; raw['ip_'+s.name]=d; break; }
+    }catch(e){ /* 换下一个源 */ }
+  }
+
+  if(!data){
+    netBlocked = true; showBanner();
+    markUnknown(id, '所有 IP 查询接口均不可达（可能被网络拦截或离线）');
+    add(id,'info','无法获取公网 IP 信息','请检查网络，或该地区屏蔽了这些查询接口。地区一致性检测将被跳过。',0);
+    return null;
+  }
+
+  ip = data.ip;
+  kv(id,'公网 IP', ip);
+  kv(id,'归属地', [data.country, data.region, data.city].filter(Boolean).join(' / '));
+  kv(id,'IP 时区', data.tz);
+  kv(id,'网络运营商', data.org || '(该数据源未提供)');
+  kv(id,'ASN', data.asn ? ('AS'+String(data.asn).replace(/^AS/i,'')) : '—');
+  kv(id,'数据来源', src);
+
+  // 数据中心 / VPN 判定
+  const orgLow = (data.org||'').toLowerCase();
+  if(!orgLow){
+    add(id,'info','运营商信息缺失','当前数据源未返回 ISP 名称，无法判断是否为机房 IP。',0);
+  } else {
+    const hit = DC_KEYWORDS.find(k=>orgLow.includes(k));
+    if(hit){
+      add(id,'bad','IP 属于数据中心 / VPN 网段',
+        `运营商 "${data.org}" 命中关键词 "${hit}"。机房与 VPN 出口 IP 是风控最敏感的信号之一，常被视为位置伪装或自动化访问。`, 3);
+    } else {
+      add(id,'ok','IP 看起来是住宅 / 移动网络', `运营商 "${data.org}" 未命中已知机房或 VPN 服务商特征。`, 3);
+    }
+  }
+
+  // 地区支持
+  const cc = (data.cc||'').toUpperCase();
+  if(RESTRICTED[cc]){
+    add(id,'bad','所在地区不在官方服务范围内',
+      `IP 定位为 ${RESTRICTED[cc]} (${cc})。Anthropic 在该地区不提供服务，从此处访问通常会被直接限制而非仅要求验证。`, 3);
+  } else if(HIGH_SCRUTINY[cc]){
+    add(id,'warn','所在地区属于高审查区域',
+      `IP 定位为 ${HIGH_SCRUTINY[cc]} (${cc})。该类地区滥用率较高，账户被抽查验证的概率高于平均值。`, 2);
+  } else if(cc){
+    add(id,'ok','所在地区在常规服务范围内', `IP 国家代码 ${cc}，未命中受限或高审查名单。`, 3);
+  }
+
+  // IPv6 / 共享出口
+  if(ip.includes(':')) kv(id,'IP 版本','IPv6');
+  raw.ipinfo = data;
+  sealCard(id);
+  return data;
+}
+
+/* ============ 2. 地区一致性 ============ */
+function checkConsistency(ipdata){
+  const id='geo';
+  const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || '(未知)';
+  const offset = -new Date().getTimezoneOffset()/60;
+  const lang = navigator.language || '';
+  const langs = (navigator.languages||[]).join(', ');
+  const locale = Intl.DateTimeFormat().resolvedOptions().locale || '';
+  const langRegion = (lang.split('-')[1] || '').toUpperCase();
+
+  kv(id,'系统时区', localTz);
+  kv(id,'UTC 偏移', (offset>=0?'+':'')+offset);
+  kv(id,'首选语言', lang);
+  kv(id,'语言列表', langs);
+  kv(id,'区域设置', locale);
+  raw.geo = {localTz, offset, lang, langs, locale};
+
+  if(!ipdata){ markUnknown(id,'缺少 IP 信息，无法做一致性比对'); return; }
+
+  // 时区比对
+  if(ipdata.tz && localTz){
+    if(ipdata.tz === localTz){
+      add(id,'ok','时区与 IP 位置一致', `本机 ${localTz} = IP 归属时区 ${ipdata.tz}。`, 2.5);
+    } else {
+      const sameArea = ipdata.tz.split('/')[0] === localTz.split('/')[0];
+      add(id, sameArea?'warn':'bad',
+        sameArea?'时区与 IP 位置同区域但不同城市':'时区与 IP 位置不一致',
+        `本机时区 ${localTz}，IP 归属时区 ${ipdata.tz}。这是"代理/VPN 未同步系统时区"的典型特征，几乎所有风控系统都会检查这一项。`, 2.5);
+    }
+  }
+
+  // 语言比对
+  if(langRegion && ipdata.cc){
+    if(langRegion === ipdata.cc.toUpperCase()){
+      add(id,'ok','浏览器语言区域与 IP 国家一致', `${lang} ↔ ${ipdata.cc}`, 1);
+    } else {
+      add(id,'warn','浏览器语言区域与 IP 国家不同',
+        `浏览器语言 ${lang}（区域 ${langRegion}），IP 国家 ${ipdata.cc}。单独出现不算问题（海外华人、留学生很常见），但与时区不一致叠加时权重会明显上升。`, 1);
+    }
+  } else if(lang && ipdata.cc){
+    const zh = lang.toLowerCase().startsWith('zh');
+    add(id, zh && RESTRICTED[ipdata.cc.toUpperCase()] ? 'warn':'info',
+      '语言未带区域标识', `navigator.language = "${lang}"，无法精确比对区域。`, 0);
+  }
+  sealCard(id);
+}
+
+/* ============ 3. WebRTC 泄露 ============ */
+async function checkWebRTC(ipdata){
+  const id='rtc';
+  if(!window.RTCPeerConnection){
+    markUnknown(id,'浏览器不支持 WebRTC'); return;
+  }
+  const ips = new Set(); let mdns=false;
+  try{
+    const pc = new RTCPeerConnection({iceServers:[
+      {urls:'stun:stun.l.google.com:19302'},
+      {urls:'stun:stun.cloudflare.com:3478'}
+    ]});
+    pc.createDataChannel('x');
+    const done = new Promise(res=>{
+      pc.onicecandidate = e=>{
+        if(!e.candidate){ res(); return; }
+        const c = e.candidate.candidate || '';
+        if(/\.local/.test(c)) { mdns = true; return; }
+        const m = c.match(/([0-9]{1,3}(?:\.[0-9]{1,3}){3})|((?:[a-f0-9]{1,4}:){3,}[a-f0-9:]+)/i);
+        if(m) ips.add(m[0]);
+      };
+      pc.onicegatheringstatechange = ()=>{ if(pc.iceGatheringState==='complete') res(); };
+    });
+    await pc.setLocalDescription(await pc.createOffer());
+    await timeout(done, 4500, null);
+    pc.close();
+  }catch(e){ markUnknown(id,'WebRTC 采集失败：'+e.message); return; }
+
+  const isPriv = s => /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|fe80:|fc|fd)/i.test(s);
+  const pub = [...ips].filter(s=>!isPriv(s));
+  const priv = [...ips].filter(isPriv);
+
+  kv(id,'mDNS 保护', mdns ? '已开启（本地 IP 被隐藏）' : '未检测到');
+  kv(id,'内网地址', priv.join(', ') || '—');
+  kv(id,'公网候选', pub.join(', ') || '—');
+  raw.webrtc = {pub, priv, mdns};
+
+  if(!ipdata){ markUnknown(id,'缺少 HTTP 侧 IP，无法比对'); return; }
+  if(!pub.length){
+    add(id,'info','未获取到 WebRTC 公网候选地址','可能被浏览器策略、扩展或防火墙阻断，无法进行泄露比对。',0);
+  } else if(pub.includes(ipdata.ip)){
+    add(id,'ok','WebRTC 与 HTTP 出口 IP 一致','未发现代理层之外的真实地址泄露，网络路径统一。',2);
+  } else {
+    add(id,'bad','WebRTC 暴露了另一个公网 IP',
+      `HTTP 出口为 ${ipdata.ip}，WebRTC 却报告 ${pub.join(' / ')}。两个不同的公网出口是代理/VPN 未完整覆盖的确凿证据，风控可据此还原真实位置。`,2);
+  }
+  sealCard(id);
+}
+
+/* ============ 4. 自动化 / 无头浏览器痕迹 ============ */
+function checkAutomation(){
+  const id='bot';
+  const ua = navigator.userAgent;
+  const flags = [];
+
+  if(navigator.webdriver === true) flags.push('navigator.webdriver = true');
+  if(/HeadlessChrome|PhantomJS|Electron\/|puppeteer|playwright|selenium/i.test(ua)) flags.push('UA 含自动化框架标识');
+  const winKeys = Object.keys(window);
+  const botKeys = winKeys.filter(k=>/^(_phantom|__nightmare|callPhantom|_selenium|__webdriver|__driver_|__fxdriver|domAutomation|__playwright|__puppeteer|cdc_)/i.test(k));
+  if(botKeys.length) flags.push('window 上存在自动化注入变量: '+botKeys.slice(0,4).join(', '));
+  if(document.documentElement.getAttribute('webdriver')!==null) flags.push('html[webdriver] 属性存在');
+  if(navigator.plugins && navigator.plugins.length===0 && !/Mobile|Android|iPhone|iPad/i.test(ua)) flags.push('桌面浏览器但插件列表为空');
+  if(!navigator.languages || navigator.languages.length===0) flags.push('navigator.languages 为空');
+
+  kv(id,'User-Agent', ua);
+  kv(id,'webdriver', String(navigator.webdriver));
+  kv(id,'插件数量', navigator.plugins ? navigator.plugins.length : 'n/a');
+  kv(id,'语言数量', (navigator.languages||[]).length);
+  raw.bot = {ua, webdriver:navigator.webdriver, plugins:navigator.plugins?navigator.plugins.length:null, botKeys};
+
+  if(PREVIEW && flags.length===1 && /自动化框架标识/.test(flags[0])){
+    add(id,'info','自动化标识来自预览容器本身',
+      'UA 中的 Electron / Claude 标识由内嵌预览窗口产生，不代表你真实浏览器的状态，已不计入评分。请用 Chrome 或 Safari 打开本文件重新检测。',0);
+  } else if(flags.length){
+    add(id,'bad','检测到自动化控制痕迹',
+      flags.join('；')+'。被识别为脚本控制的会话几乎必然触发验证或直接封禁。',3);
+  } else {
+    add(id,'ok','未发现自动化控制痕迹','webdriver 标志、注入变量、UA 均正常，看起来是真人操作的普通浏览器。',3);
+  }
+
+  // UA 与平台一致性
+  const plat = navigator.platform || '';
+  const uaMac = /Mac OS X/i.test(ua), uaWin = /Windows/i.test(ua), uaLinux = /Linux/i.test(ua) && !/Android/i.test(ua);
+  const pMac = /Mac/i.test(plat), pWin = /Win/i.test(plat), pLinux = /Linux/i.test(plat) && !/arm|aarch/i.test(plat);
+  let mismatch = (uaMac&&!pMac&&plat) || (uaWin&&!pWin&&plat) || (uaLinux&&!pLinux&&plat&&!/Android/i.test(ua));
+  kv(id,'navigator.platform', plat||'(已移除)');
+  if(mismatch){
+    add(id,'warn','UA 与 platform 不匹配',
+      `UA 声称的系统与 navigator.platform ("${plat}") 不符，通常来自 UA 伪装扩展或指纹修改工具。`,2);
+  }
+
+  // 触摸能力 vs 移动 UA
+  const touch = ('ontouchstart' in window) || navigator.maxTouchPoints>0;
+  const mobileUA = /Mobile|Android|iPhone|iPad/i.test(ua);
+  kv(id,'触摸点数', navigator.maxTouchPoints);
+  if(mobileUA && !touch) add(id,'warn','声称是移动设备但无触摸能力','典型的移动端 UA 伪装特征。',1.5);
+  sealCard(id);
+}
+
+/* ============ 5. 硬件与渲染环境 ============ */
+function checkEnv(){
+  const id='env';
+  const s = screen;
+  kv(id,'屏幕分辨率', `${s.width}×${s.height} (可用 ${s.availWidth}×${s.availHeight})`);
+  kv(id,'像素比', window.devicePixelRatio);
+  kv(id,'色彩深度', s.colorDepth+' bit');
+  kv(id,'CPU 逻辑核心', navigator.hardwareConcurrency || '未知');
+  kv(id,'设备内存', navigator.deviceMemory ? navigator.deviceMemory+' GB' : '未暴露');
+
+  let vendor='', renderer='';
+  try{
+    const cv = document.createElement('canvas');
+    const gl = cv.getContext('webgl') || cv.getContext('experimental-webgl');
+    if(gl){
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      if(dbg){ vendor = gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL); renderer = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL); }
+      else { vendor = gl.getParameter(gl.VENDOR); renderer = gl.getParameter(gl.RENDERER); }
+    }
+  }catch(e){}
+  kv(id,'GPU 厂商', vendor||'不可用');
+  kv(id,'GPU 渲染器', renderer||'不可用');
+  raw.env = {screen:`${s.width}x${s.height}`, dpr:devicePixelRatio, cores:navigator.hardwareConcurrency,
+             mem:navigator.deviceMemory, vendor, renderer};
+
+  const soft = /SwiftShader|llvmpipe|Software|Mesa OffScreen|Microsoft Basic Render/i.test(renderer);
+  if(soft){
+    add(id,'bad','使用软件渲染 / 虚拟 GPU',
+      `渲染器 "${renderer}" 属于软件光栅化，常见于无头浏览器、虚拟机与云主机桌面。真实用户设备极少出现。`,2);
+  } else if(renderer){
+    add(id,'ok','GPU 为真实硬件','渲染器信息与实体显卡特征相符。',2);
+  } else {
+    add(id,'info','GPU 信息不可读','可能被隐私扩展屏蔽，本身不算风险，但会增加指纹的稀有度。',0);
+  }
+
+  if(navigator.hardwareConcurrency && navigator.hardwareConcurrency<=2 && !/Mobile|Android|iPhone/i.test(navigator.userAgent)){
+    add(id,'warn','CPU 核心数偏低','桌面环境仅 '+navigator.hardwareConcurrency+' 核，符合低配云主机/虚拟机特征。',1);
+  }
+  if(s.width<800 || s.height<600){
+    add(id,'warn','屏幕尺寸异常小',`${s.width}×${s.height}，可能是无头浏览器默认视口。`,1);
+  }
+  sealCard(id);
+}
+
+/* ============ 6. 指纹稀有度 ============ */
+async function checkFingerprint(){
+  const id='fp';
+  // Canvas
+  let canvasHash='', webglHash='', audioHash='';
+  try{
+    const c = document.createElement('canvas'); c.width=280; c.height=60;
+    const x = c.getContext('2d');
+    x.textBaseline='top'; x.font='16px "Arial"';
+    x.fillStyle='#f60'; x.fillRect(10,1,80,25);
+    x.fillStyle='#069'; x.fillText('Claude KYC 检测 \u{1F512}',12,4);
+    x.fillStyle='rgba(102,204,0,0.7)'; x.fillText('Claude KYC 检测 \u{1F512}',14,20);
+    canvasHash = hash32(c.toDataURL());
+  }catch(e){ canvasHash='blocked'; }
+  try{
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl');
+    if(gl){
+      const parts = [gl.getParameter(gl.VERSION), gl.getParameter(gl.SHADING_LANGUAGE_VERSION),
+        gl.getParameter(gl.MAX_TEXTURE_SIZE), (gl.getSupportedExtensions()||[]).join(',')].join('|');
+      webglHash = hash32(parts);
+    }
+  }catch(e){ webglHash='blocked'; }
+  try{
+    const ctx = new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,5000,44100);
+    const osc = ctx.createOscillator(); osc.type='triangle'; osc.frequency.value=10000;
+    const comp = ctx.createDynamicsCompressor();
+    osc.connect(comp); comp.connect(ctx.destination); osc.start(0);
+    const buf = await timeout(ctx.startRendering(), 2500, null);
+    if(buf){
+      let sum=0; const d=buf.getChannelData(0);
+      for(let i=2000;i<3000;i++) sum += Math.abs(d[i]);
+      audioHash = hash32(sum.toString());
+    } else audioHash='timeout';
+  }catch(e){ audioHash='blocked'; }
+
+  // 字体探测
+  const base=['monospace','sans-serif','serif'];
+  const test=['Arial','Helvetica','Times New Roman','Courier New','Georgia','Verdana','Tahoma','Impact',
+    'Comic Sans MS','Trebuchet MS','Segoe UI','Calibri','Cambria','Consolas','PingFang SC','Hiragino Sans GB',
+    'Microsoft YaHei','SimSun','SimHei','Noto Sans CJK SC','WenQuanYi Micro Hei','Menlo','SF Pro Text',
+    'Roboto','Ubuntu','DejaVu Sans','Liberation Sans','Apple Color Emoji','Segoe UI Emoji'];
+  let fonts=[];
+  try{
+    const span=document.createElement('span');
+    span.style.cssText='position:absolute;left:-9999px;font-size:72px;';
+    span.textContent='mmmmmmmmmmlli我';
+    document.body.appendChild(span);
+    const dflt={};
+    base.forEach(b=>{ span.style.fontFamily=b; dflt[b]={w:span.offsetWidth,h:span.offsetHeight}; });
+    test.forEach(f=>{
+      if(base.some(b=>{ span.style.fontFamily=`"${f}",${b}`;
+        return span.offsetWidth!==dflt[b].w || span.offsetHeight!==dflt[b].h; })) fonts.push(f);
+    });
+    document.body.removeChild(span);
+  }catch(e){}
+
+  const composite = hash32([navigator.userAgent, screen.width+'x'+screen.height, devicePixelRatio,
+    navigator.hardwareConcurrency, navigator.deviceMemory, Intl.DateTimeFormat().resolvedOptions().timeZone,
+    (navigator.languages||[]).join(','), canvasHash, webglHash, audioHash, fonts.join(',')].join('##'));
+
+  kv(id,'综合指纹 ID', composite);
+  kv(id,'Canvas 哈希', canvasHash);
+  kv(id,'WebGL 哈希', webglHash);
+  kv(id,'Audio 哈希', audioHash);
+  kv(id,'已安装字体', fonts.length ? `${fonts.length} 种：${fonts.slice(0,8).join(', ')}${fonts.length>8?'…':''}` : '未检出');
+  raw.fp = {composite, canvasHash, webglHash, audioHash, fonts};
+
+  const blocked = [canvasHash,webglHash,audioHash].filter(h=>h==='blocked'||h==='timeout').length;
+  if(blocked>=2){
+    add(id,'warn','多项指纹接口被屏蔽',
+      'Canvas / WebGL / Audio 中有 '+blocked+' 项无法读取。反指纹扩展本身合法，但"读不出信息"这件事同样是一种强特征，反而让会话更容易被标记为异常。',1.5);
+  } else if(blocked===1){
+    add(id,'info','有一项指纹接口不可用','影响有限，可能是浏览器隐私策略。',0);
+  } else {
+    add(id,'ok','指纹接口完整可读','浏览器行为与普通用户一致，未见反指纹改造。',1);
+  }
+  if(fonts.length && fonts.length<6){
+    add(id,'warn','可用字体数量异常少',`仅检出 ${fonts.length} 种常见字体，精简系统镜像（容器/无头环境）的典型特征。`,1);
+  }
+  sealCard(id);
+}
+
+/* ============ 7. 会话与存储环境 ============ */
+async function checkSession(){
+  const id='sess';
+  let ls=true, incognito=false, quota=null;
+  try{ localStorage.setItem('__t','1'); localStorage.removeItem('__t'); }catch(e){ ls=false; }
+  try{
+    if(navigator.storage && navigator.storage.estimate){
+      const est = await navigator.storage.estimate();
+      quota = est.quota;
+      if(est.quota && est.quota < 300*1024*1024) incognito = true;
+    }
+  }catch(e){}
+
+  kv(id,'Cookie 可用', navigator.cookieEnabled ? '是':'否');
+  kv(id,'localStorage', ls?'可用':'被禁用');
+  kv(id,'存储配额', quota ? (quota/1024/1024/1024).toFixed(2)+' GB' : '未知');
+  kv(id,'Do Not Track', navigator.doNotTrack || '未设置');
+  kv(id,'在线状态', navigator.onLine?'在线':'离线');
+  raw.session = {cookie:navigator.cookieEnabled, ls, quota, dnt:navigator.doNotTrack, incognito};
+
+  if(PREVIEW && !ls && navigator.cookieEnabled){
+    add(id,'info','存储限制来自预览容器','内嵌预览窗口本身禁用了 localStorage，这不是你真实浏览器的配置，已不计入评分。',0);
+  } else if(!navigator.cookieEnabled || !ls){
+    add(id,'bad','Cookie 或本地存储被禁用','账户系统无法维持稳定会话，每次访问都像新设备，极易触发重复验证。',2);
+  } else {
+    add(id,'ok','会话存储正常','可稳定保留登录状态与设备信任标记。',2);
+  }
+  if(incognito){
+    add(id,'warn','疑似隐私 / 无痕模式',`存储配额仅 ${(quota/1024/1024).toFixed(0)} MB。无痕模式下设备信任无法累积，每次登录都被视为陌生设备。`,1.5);
+  }
+  sealCard(id);
+}
+
+/* ============ 8. 时钟一致性 ============ */
+async function checkClock(){
+  const id='clk';
+  const local = Date.now();
+  kv(id,'本机时间', new Date(local).toLocaleString());
+  let server=null, tzFromNet=null, srcName='';
+  const t0 = Date.now();
+  try{
+    const d = await getJSON('https://worldtimeapi.org/api/ip', 5000);
+    server = new Date(d.utc_datetime).getTime(); tzFromNet = d.timezone; srcName='worldtimeapi.org';
+    raw.worldtime = d;
+  }catch(e){
+    try{
+      const d = await getJSON('https://timeapi.io/api/Time/current/zone?timeZone=UTC', 5000);
+      server = Date.parse(d.dateTime+'Z'); srcName='timeapi.io';
+    }catch(e2){}
+  }
+  const rtt = Date.now()-t0;
+  if(server===null){ markUnknown(id,'时间服务不可达'); return; }
+
+  const skew = Math.round((local + rtt/2 - server)/1000);
+  kv(id,'网络时间源', srcName);
+  kv(id,'时钟偏差', (skew>=0?'+':'')+skew+' 秒');
+  if(tzFromNet) kv(id,'网络推断时区', tzFromNet);
+  raw.clock = {skew, tzFromNet};
+
+  if(Math.abs(skew)>300){
+    add(id,'bad','系统时钟严重偏离',`偏差 ${skew} 秒。大幅时钟偏移会破坏令牌校验与风控时序模型，常见于虚拟机或刻意修改时间的环境。`,1.5);
+  } else if(Math.abs(skew)>60){
+    add(id,'warn','系统时钟有明显偏差',`偏差 ${skew} 秒，建议开启系统自动对时。`,1);
+  } else {
+    add(id,'ok','系统时钟准确',`与网络时间相差 ${skew} 秒。`,1);
+  }
+  if(tzFromNet){
+    const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if(localTz && tzFromNet!==localTz){
+      add(id,'warn','独立时间源也显示时区不一致',`${srcName} 依据你的出口 IP 判定时区为 ${tzFromNet}，本机为 ${localTz}。这与 IP 库的结论互相印证。`,1.5);
+    }
+  }
+  sealCard(id);
+}
+
+/* ============ 账户自评问卷 ============ */
+const QUESTIONS = [
+  { id:'age', q:'账户注册至今多久？', w:2, opts:[
+    ['>1年（老账户）','ok'],['3–12 个月','ok'],['1–4 周','warn'],['刚注册几天内','bad'],['不确定','info']]},
+  { id:'phone', q:'注册手机号类型？', w:2.5, opts:[
+    ['本人实名的常用手机号','ok'],['家人/朋友的真实号码','warn'],['虚拟号 / 接码平台','bad'],['未绑定手机号','warn'],['不确定','info']]},
+  { id:'mail', q:'注册邮箱类型？', w:1.5, opts:[
+    ['企业 / 教育邮箱','ok'],['长期使用的主流邮箱','ok'],['新注册的免费邮箱','warn'],['临时/一次性邮箱','bad'],['不确定','info']]},
+  { id:'pay', q:'付款方式与账单地址国家，是否与常用 IP 国家一致？', w:3, opts:[
+    ['完全一致','ok'],['免费账户，未绑定支付','info'],['国家不同但都是本人卡','warn'],['使用虚拟卡 / 代付 / 他人卡','bad'],['不确定','info']]},
+  { id:'share', q:'账户是否被多人使用或多地登录？', w:3, opts:[
+    ['仅本人单设备使用','ok'],['本人多设备（手机+电脑）','ok'],['与他人共享','bad'],['账号是买来的 / 代注册的','bad'],['不确定','info']]},
+  { id:'multi', q:'同一网络下有多少个 Claude 账户？', w:2.5, opts:[
+    ['只有我一个','ok'],['2–3 个（家人/同事）','warn'],['4 个以上','bad'],['不确定','info']]},
+  { id:'usage', q:'近期用量模式？', w:2, opts:[
+    ['稳定、人类节奏的日常使用','ok'],['偶尔集中使用','ok'],['短时间内用量突增','warn'],['高频 API 调用 / 脚本批量请求','bad'],['不确定','info']]},
+  { id:'net', q:'你平时通过什么网络访问？', w:3, opts:[
+    ['固定家庭宽带 / 公司网络','ok'],['手机移动网络','ok'],['经常切换的公共 Wi-Fi','warn'],['VPN / 代理 / 机场节点','bad'],['不确定','info']]},
+  { id:'ipchg', q:'登录 IP 的地理位置变化频率？', w:2, opts:[
+    ['基本固定在一个城市','ok'],['同一国家内变动','ok'],['经常跨国跳变','bad'],['一天之内跨多个国家','bad'],['不确定','info']]},
+  { id:'warn', q:'是否收到过警告、限流或封禁？', w:3, opts:[
+    ['从未','ok'],['收到过用量提示','info'],['收到过政策警告邮件','warn'],['被限制或封禁过','bad'],['不确定','info']]},
+  { id:'tier', q:'账户类型？', w:1.5, opts:[
+    ['企业版 / Team（已过组织验证）','ok'],['Pro / Max 付费个人版','ok'],['免费版','warn'],['仅 API 开发者账户','warn'],['不确定','info']]},
+  { id:'content', q:'使用内容是否涉及敏感或高风险领域？', w:2, opts:[
+    ['普通工作、学习、编程','ok'],['偶尔触及安全/医疗等专业话题','info'],['经常被模型拒答','warn'],['尝试过越狱或绕过限制','bad'],['不确定','info']]},
+  { id:'iddoc', q:'如果现在被要求验证，你能否提供与注册信息一致的证件？', w:2.5, opts:[
+    ['可以，信息完全一致','ok'],['有证件，但姓名/国家对不上','warn'],['没有可用证件','bad'],['不确定','info']]}
+];
+let qAnswers = {};
+
+function renderQ(){
+  const g = $('#qgrid');
+  QUESTIONS.forEach(item=>{
+    const d = document.createElement('div');
+    d.className='qitem';
+    const opts = item.opts.map((o,i)=>`<option value="${i}">${o[0]}</option>`).join('');
+    d.innerHTML = `<label>${item.q}</label><select data-q="${item.id}"><option value="-1">— 请选择 —</option>${opts}</select>`;
+    g.appendChild(d);
+  });
+  g.addEventListener('change', e=>{
+    const sel = e.target; const qid = sel.dataset.q;
+    const idx = parseInt(sel.value,10);
+    if(idx<0){ delete qAnswers[qid]; sel.removeAttribute('data-level'); }
+    else {
+      qAnswers[qid] = idx;
+      const item = QUESTIONS.find(i=>i.id===qid);
+      sel.setAttribute('data-level', item.opts[idx][1]);
+    }
+    render();
+  });
+}
+
+/* ============ 评分与总览 ============ */
+function render(){
+  // 浏览器侧
+  let num=0, den=0, cOk=0,cWarn=0,cBad=0,cUnk=0;
+  findings.forEach(f=>{
+    if(f.level==='ok') cOk++; else if(f.level==='warn') cWarn++;
+    else if(f.level==='bad') cBad++; else cUnk++;
+    if(f.weight>0 && LEVEL_SCORE[f.level]!==undefined){
+      num += f.weight*LEVEL_SCORE[f.level]; den += f.weight;
+    }
+  });
+  // 问卷侧
+  let qAnswered=0;
+  QUESTIONS.forEach(item=>{
+    const a = qAnswers[item.id];
+    if(a===undefined) return;
+    const lv = item.opts[a][1];
+    if(LEVEL_SCORE[lv]===undefined){ cUnk++; return; }
+    qAnswered++;
+    if(lv==='ok') cOk++; else if(lv==='warn') cWarn++; else if(lv==='bad') cBad++;
+    num += item.w*LEVEL_SCORE[lv]; den += item.w;
+  });
+
+  const score = den ? Math.round(num/den*100) : 0;
+  const arc = $('#arc'), C = 2*Math.PI*64;
+  arc.style.strokeDashoffset = C - C*Math.min(score,100)/100;
+  const color = score>=60 ? getComputedStyle(document.documentElement).getPropertyValue('--bad')
+              : score>=30 ? getComputedStyle(document.documentElement).getPropertyValue('--warn')
+              : getComputedStyle(document.documentElement).getPropertyValue('--ok');
+  arc.setAttribute('stroke', color.trim());
+  $('#scoreNum').textContent = score;
+  $('#cOk').textContent=cOk; $('#cWarn').textContent=cWarn; $('#cBad').textContent=cBad; $('#cUnk').textContent=cUnk;
+
+  const coverage = QUESTIONS.length ? Math.round(qAnswered/QUESTIONS.length*100) : 0;
+  let v, desc;
+  if(score>=70){ v='高风险 · 很可能被要求验证';
+    desc='多个高权重信号同时异常。这类会话通常在登录、付款或用量上升时被拦下来做身份核验。'; }
+  else if(score>=45){ v='偏高 · 存在明显触发因素';
+    desc='有若干项被风控视为异常的特征。逐条查看下方红色/黄色条目，优先修正地区一致性与网络类问题。'; }
+  else if(score>=25){ v='中等 · 少量可疑信号';
+    desc='整体正常，但有个别项目偏离典型真实用户画像，遇到抽查时可能被要求补充验证。'; }
+  else { v='低风险 · 环境接近典型真实用户';
+    desc='未发现明显异常信号。仍可能因随机抽样或用量变化被要求验证，这属于正常流程。'; }
+  $('#verdict').textContent = v;
+  $('#verdictDesc').textContent = desc + (coverage<100 ? `（自评问卷已完成 ${coverage}%，全部填写后结果更准确）` : '');
+
+  // 自评中的风险项汇总
+  const risky = QUESTIONS.filter(i=>{
+    const a = qAnswers[i.id];
+    return a!==undefined && (i.opts[a][1]==='bad' || i.opts[a][1]==='warn');
+  }).sort((a,b)=>b.w-a.w);
+  const qs = $('#qsum');
+  if(risky.length){
+    qs.style.display='block';
+    qs.innerHTML = `<b style="color:var(--fg)">你的自评中的风险项（按权重排序）</b><br>` +
+      risky.map(i=>{
+        const lv = i.opts[qAnswers[i.id]][1];
+        const tag = lv==='bad' ? '<span style="color:var(--bad)">高风险</span>' : '<span style="color:var(--warn)">可疑</span>';
+        return `· ${tag} ${i.q} → <b style="color:var(--fg)">${i.opts[qAnswers[i.id]][0]}</b>（权重 ${i.w}）`;
+      }).join('<br>');
+  } else {
+    qs.style.display='none';
+  }
+
+  $('#raw').textContent = JSON.stringify(raw, null, 2);
+}
+
+/* ============ 报告导出 ============ */
+function report(){
+  const lines = ['Claude 身份验证风险自查报告', '生成时间: '+new Date().toLocaleString(),
+    '风险分: '+$('#scoreNum').textContent+' / 100', '结论: '+$('#verdict').textContent, ''];
+  const names = {net:'网络身份', geo:'地区一致性', rtc:'WebRTC 泄露', bot:'自动化痕迹',
+                 env:'硬件环境', fp:'指纹稀有度', sess:'会话存储', clk:'时钟一致性'};
+  Object.keys(names).forEach(k=>{
+    const fs = findings.filter(f=>f.card===k);
+    if(!fs.length) return;
+    lines.push('【'+names[k]+'】');
+    fs.forEach(f=>lines.push(`  [${f.level.toUpperCase()}] ${f.title} — ${f.detail}`));
+    lines.push('');
+  });
+  const qa = QUESTIONS.filter(i=>qAnswers[i.id]!==undefined);
+  if(qa.length){
+    lines.push('【账户自评】');
+    qa.forEach(i=>lines.push(`  ${i.q} → ${i.opts[qAnswers[i.id]][0]} [${i.opts[qAnswers[i.id]][1].toUpperCase()}]`));
+  }
+  return lines.join('\n');
+}
+
+/* ============ 主流程 ============ */
+async function run(){
+  findings = []; cardsEl.innerHTML=''; Object.keys(cardMap).forEach(k=>delete cardMap[k]);
+  $('#run').disabled = true;
+  netBlocked = false;
+  $('#verdict').innerHTML = '检测中… <span class="spin"></span>';
+  showBanner();
+
+  card('net','🌐','网络身份与出口 IP');
+  card('geo','🧭','地区一致性交叉验证');
+  card('rtc','📡','WebRTC 真实地址泄露');
+  card('bot','🤖','自动化 / 无头浏览器痕迹');
+  card('env','🖥️','硬件与渲染环境');
+  card('fp','🔍','浏览器指纹稀有度');
+  card('sess','🍪','会话与存储环境');
+  card('clk','⏱️','系统时钟一致性');
+
+  // 本地检测先跑（无需网络）
+  checkAutomation(); checkEnv();
+  render();
+
+  const ipdata = await checkNetwork().catch(()=>null);
+  checkConsistency(ipdata);
+  render();
+
+  await Promise.allSettled([
+    checkWebRTC(ipdata),
+    checkFingerprint(),
+    checkSession(),
+    checkClock()
+  ]);
+
+  ['net','geo','rtc','bot','env','fp','sess','clk'].forEach(sealCard);
+  render();
+  $('#run').disabled = false;
+}
+
+$('#run').addEventListener('click', run);
+$('#copy').addEventListener('click', async ()=>{
+  try{ await navigator.clipboard.writeText(report()); $('#copy').textContent='已复制 ✓';
+       setTimeout(()=>$('#copy').textContent='复制报告',1600); }
+  catch(e){ alert(report()); }
+});
+$('#toggleRaw').addEventListener('click', ()=>{
+  const n = $('#rawNote'); n.style.display = n.style.display==='none' ? 'block':'none';
+});
+
+renderQ();
+run();
+</script>
+</body>
+</html>
